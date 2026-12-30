@@ -4,6 +4,7 @@ from pathlib import Path
 from tkinter import filedialog
 
 import customtkinter as ctk
+from PIL import Image
 
 from core.video.ferramentas import (
     Cancelado,
@@ -15,7 +16,9 @@ from core.video.ferramentas import (
     escrever_tempo,
     extrair_audio,
     juntar,
+    ler_tempo,
     ler_video,
+    ver_momento,
 )
 
 TIPO_VIDEO = ("Vídeos", "*.mp4 *.mkv *.webm *.mov *.avi *.wmv *.m4v *.mpg *.mpeg *.3gp")
@@ -23,6 +26,9 @@ TIPO_LEGENDA = ("Legendas", "*.srt *.vtt *.ass")
 
 # Para comprimir: menor lado da imagem e qualidade (maior = arquivo menor)
 NIVEIS = {"Boa qualidade": (1080, 26), "Arquivo menor": (720, 30)}
+
+# Tamanho máximo da imagem do vídeo na aba Cortar
+LARGURA, ALTURA = 336, 189
 
 
 class AbaVideo(ctk.CTkFrame):
@@ -140,9 +146,9 @@ class AbaUmVideo(AbaVideo):
         duracao = escrever_tempo(dados.duracao)
         self.nome.configure(text=f"{Path(escolhido).name} (duração: {duracao})")
         self.avisar("")
-        self.ao_escolher(duracao)
+        self.ao_escolher(dados)
 
-    def ao_escolher(self, duracao):
+    def ao_escolher(self, dados):
         """Cada aba pode fazer algo a mais depois da escolha."""
 
     def fazer(self, funcao, *dados, extensao):
@@ -153,22 +159,140 @@ class AbaUmVideo(AbaVideo):
 
 
 class AbaCortar(AbaUmVideo):
+    """Mostra a imagem do vídeo para escolher o começo e o fim do trecho."""
+
     def __init__(self, pai):
         super().__init__(pai)
-        self.inicio = self.criar_campo("Começo do trecho (horas:minutos:segundos)")
-        self.fim = self.criar_campo("Fim do trecho")
+        self.duracao = 0.0
+        self.momento = 0
+        self.pedido = None
+        self.busca = None
+        self.imagem = None
+
+        painel = ctk.CTkFrame(self, fg_color="transparent")
+        painel.pack(anchor="w")
+        self.criar_visor(painel)
+
+        lado = ctk.CTkFrame(painel, fg_color="transparent")
+        lado.pack(side="left", anchor="n", padx=(20, 0))
+        self.inicio = self.criar_campo(lado, "Começo do trecho", "Começar aqui")
+        self.fim = self.criar_campo(lado, "Fim do trecho", "Terminar aqui")
+
         self.criar_botao("2. Salvar trecho", self.salvar)
 
-    def criar_campo(self, texto):
-        ctk.CTkLabel(self, text=texto).pack(anchor="w", pady=(10, 0))
-        campo = ctk.CTkEntry(self, width=120)
+    def criar_visor(self, painel):
+        visor = ctk.CTkFrame(painel, fg_color="transparent")
+        visor.pack(side="left")
+
+        # A moldura preta tem tamanho fixo, para nada sair do lugar
+        moldura = ctk.CTkFrame(visor, LARGURA, ALTURA, corner_radius=0, fg_color="black")
+        moldura.pack()
+        moldura.pack_propagate(False)
+        self.quadro = ctk.CTkLabel(
+            moldura, text="O vídeo aparece aqui.", text_color="white"
+        )
+        self.quadro.pack(expand=True)
+        self.vazia = ctk.CTkImage(Image.new("RGB", (1, 1)), size=(1, 1))
+
+        self.controle = ctk.CTkSlider(
+            visor, width=LARGURA, from_=0, to=1, command=self.ir_para, state="disabled"
+        )
+        self.controle.set(0)
+        self.controle.pack(pady=(8, 4))
+
+        linha = ctk.CTkFrame(visor, fg_color="transparent")
+        linha.pack()
+        for passo in (-10, -1, 1, 10):
+            if passo == 1:
+                self.relogio = ctk.CTkLabel(linha, text="00:00:00", width=80)
+                self.relogio.pack(side="left")
+            ctk.CTkButton(
+                linha,
+                text=f"{passo:+} s",
+                width=50,
+                command=lambda p=passo: self.ir_para(self.momento + p),
+            ).pack(side="left", padx=3)
+
+    def criar_campo(self, lado, titulo, texto_botao):
+        ctk.CTkLabel(lado, text=titulo).pack(anchor="w")
+        campo = ctk.CTkEntry(lado, width=140)
         campo.insert(0, "00:00:00")
         campo.pack(anchor="w")
+        # Apertar Enter no campo mostra a imagem daquele tempo
+        campo.bind("<Return>", lambda evento: self.mostrar_campo(campo))
+        ctk.CTkButton(
+            lado, text=texto_botao, command=lambda: self.marcar(campo)
+        ).pack(anchor="w", pady=(6, 14))
         return campo
 
-    def ao_escolher(self, duracao):
-        self.fim.delete(0, "end")
-        self.fim.insert(0, duracao)
+    def ao_escolher(self, dados):
+        self.duracao = dados.duracao
+        segundos = max(int(dados.duracao), 1)
+        self.controle.configure(state="normal", to=segundos, number_of_steps=segundos)
+        self.escrever(self.inicio, 0)
+        self.escrever(self.fim, dados.duracao)
+        self.ir_para(0)
+
+    def escrever(self, campo, segundos):
+        campo.delete(0, "end")
+        campo.insert(0, escrever_tempo(segundos))
+
+    def marcar(self, campo):
+        if not self.video:
+            self.avisar("Escolha o vídeo primeiro.")
+            return
+        self.escrever(campo, self.momento)
+
+    def mostrar_campo(self, campo):
+        try:
+            self.ir_para(ler_tempo(campo.get()))
+        except ValueError as erro:
+            self.avisar(f"Não deu certo: {erro}")
+
+    def ir_para(self, segundos):
+        if not self.video:
+            return
+        self.momento = min(max(round(segundos), 0), int(self.duracao))
+        self.controle.set(self.momento)
+        self.relogio.configure(text=escrever_tempo(self.momento))
+
+        # Guarda só o último pedido, para não acumular ao arrastar
+        self.pedido = (self.video, self.momento, self.duracao)
+        if not self.busca:
+            self.buscar_imagem()
+
+    def buscar_imagem(self):
+        # A imagem é buscada em paralelo, para o controle não travar
+        pedido, self.pedido = self.pedido, None
+        self.imagem = None
+        self.busca = threading.Thread(target=self.pegar_imagem, args=pedido, daemon=True)
+        self.busca.start()
+        self.after(30, self.esperar_imagem)
+
+    def pegar_imagem(self, *pedido):
+        try:
+            # Pega com o dobro do tamanho, para ficar nítida em telas com zoom
+            self.imagem = ver_momento(*pedido, LARGURA * 2, ALTURA * 2)
+        except (OSError, ValueError):
+            self.imagem = None
+
+    def esperar_imagem(self):
+        if self.busca.is_alive():
+            self.after(30, self.esperar_imagem)
+            return
+
+        self.busca = None
+        if self.imagem:
+            self.mostrar_imagem(self.imagem)
+        else:
+            self.quadro.configure(text="Sem imagem neste ponto.", image=self.vazia)
+        if self.pedido:
+            self.buscar_imagem()
+
+    def mostrar_imagem(self, imagem):
+        escala = min(LARGURA / imagem.width, ALTURA / imagem.height)
+        tamanho = (round(imagem.width * escala), round(imagem.height * escala))
+        self.quadro.configure(text="", image=ctk.CTkImage(imagem, size=tamanho))
 
     def salvar(self):
         self.fazer(cortar, self.inicio.get(), self.fim.get(), extensao=".mp4")

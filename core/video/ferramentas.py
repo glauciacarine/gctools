@@ -2,10 +2,12 @@ import re
 import subprocess
 from contextlib import contextmanager
 from dataclasses import dataclass
+from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory, TemporaryFile
 
 import imageio_ffmpeg
+from PIL import Image
 
 FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
 
@@ -123,6 +125,25 @@ def ler_video(arquivo):
     if tempo:
         duracao = int(tempo[1]) * 3600 + int(tempo[2]) * 60 + float(tempo[3])
     return Video(duracao, largura, altura, "Audio:" in resposta)
+
+
+def ver_momento(arquivo, segundos, duracao, largura, altura):
+    """Pega a imagem que aparece no vídeo em um certo momento."""
+    ajuste = f"scale=iw*sar:ih,scale={largura}:{altura}:force_original_aspect_ratio=decrease"
+    # Bem no finalzinho pode não haver imagem, então tenta um pouco antes
+    for momento in (segundos, duracao - 0.2, duracao - 1, 0):
+        dados = subprocess.run(
+            [FFMPEG, "-nostdin", "-loglevel", "error"]
+            + ["-ss", str(max(min(momento, segundos), 0)), "-i", str(arquivo)]
+            + ["-map", "0:V:0", "-frames:v", "1", "-vf", ajuste]
+            + ["-f", "image2pipe", "-c:v", "ppm", "pipe:1"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            creationflags=SEM_JANELA,
+        ).stdout
+        if dados:
+            return Image.open(BytesIO(dados))
+    raise ValueError("não consegui mostrar a imagem deste momento.")
 
 
 def ler_tempo(texto):
