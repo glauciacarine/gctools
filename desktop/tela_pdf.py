@@ -4,36 +4,86 @@ from tkinter import filedialog
 
 import customtkinter as ctk
 
+from core.pdf.ferramentas import (
+    comprimir_pdf,
+    dividir_tudo,
+    imagens_para_pdf,
+    pdf_para_imagens,
+    pdf_para_txt,
+    pdf_para_word,
+    separar_paginas,
+)
 from core.pdf.juntar import juntar_pdfs
+from desktop.tela_assinar import AbaAssinar
+
+TIPO_PDF = ("Arquivo PDF", "*.pdf")
+TIPO_WORD = ("Documento do Word", "*.docx")
+TIPO_TEXTO = ("Arquivo de texto", "*.txt")
+TIPO_IMAGEM = ("Imagens", "*.jpg *.jpeg *.png *.webp *.bmp *.tif *.tiff")
 
 
-class TelaPdf(ctk.CTkFrame):
+class Aba(ctk.CTkFrame):
+    """O que todas as abas têm em comum: botões, mensagem e aviso de erro."""
+
     def __init__(self, pai):
         super().__init__(pai, fg_color="transparent")
+        self.mensagem = ctk.CTkLabel(self, text="", wraplength=600, justify="left")
+
+    def criar_botao(self, texto, acao, ativo=True):
+        botao = ctk.CTkButton(
+            self, text=texto, command=acao, state="normal" if ativo else "disabled"
+        )
+        botao.pack(anchor="w", pady=8)
+        return botao
+
+    def mostrar_mensagem(self, texto):
+        self.mensagem.configure(text=texto)
+        self.mensagem.pack(anchor="w", pady=8)
+        self.update_idletasks()
+
+    def perguntar_arquivo(self, tipo):
+        extensao = tipo[1].removeprefix("*")
+        return filedialog.asksaveasfilename(
+            title="Onde salvar?",
+            initialfile=datetime.now().strftime("gctools_%Y%m%d_%H%M%S") + extensao,
+            defaultextension=extensao,
+            filetypes=[tipo],
+        )
+
+    def perguntar_pasta(self):
+        return filedialog.askdirectory(title="Em que pasta salvar?")
+
+    def executar(self, funcao, *dados, destino):
+        # Se a janela de salvar foi cancelada, não há destino
+        if not destino:
+            return
+        self.mostrar_mensagem("Trabalhando...")
+        try:
+            resultado = funcao(*dados, destino)
+        except (OSError, ValueError) as erro:
+            self.mostrar_mensagem(f"Não deu certo: {erro}")
+        else:
+            self.mostrar_mensagem(f"Pronto! Salvo em: {resultado}")
+
+
+class AbaLista(Aba):
+    """Aba com uma lista que pode ser ordenada: juntar PDFs e imagens em PDF."""
+
+    def __init__(self, pai, funcao, tipo, minimo):
+        super().__init__(pai)
+        self.funcao = funcao
+        self.tipo = tipo
+        self.minimo = minimo
         self.arquivos = []
 
-        botao_adicionar = ctk.CTkButton(
-            self, text="1. Adicionar PDFs", command=self.adicionar_pdfs
-        )
-        botao_adicionar.pack(anchor="w", pady=(20, 10))
+        self.criar_botao("1. Adicionar arquivos", self.adicionar)
+        self.lista = ctk.CTkScrollableFrame(self, height=170)
+        self.lista.pack(fill="x", pady=8)
+        self.botao_criar = self.criar_botao("2. Criar PDF", self.criar, ativo=False)
 
-        self.lista = ctk.CTkScrollableFrame(self, height=230)
-        self.lista.pack(fill="x", pady=10)
-
-        self.botao_juntar = ctk.CTkButton(
-            self, text="2. Juntar PDFs", command=self.salvar_pdf, state="disabled"
-        )
-        self.botao_juntar.pack(anchor="w", pady=10)
-
-        self.mensagem = ctk.CTkLabel(
-            self, text="Adicione pelo menos dois PDFs.", wraplength=600, justify="left"
-        )
-        self.mensagem.pack(anchor="w", pady=10)
-
-    def adicionar_pdfs(self):
+    def adicionar(self):
         escolhidos = filedialog.askopenfilenames(
-            title="Escolha os PDFs",
-            filetypes=[("Arquivo PDF", "*.pdf")],
+            title="Escolha os arquivos", filetypes=[self.tipo]
         )
         self.arquivos.extend(escolhidos)
         self.mostrar_lista()
@@ -68,36 +118,123 @@ class TelaPdf(ctk.CTkFrame):
                 botao = ctk.CTkButton(linha, text=texto, width=32, command=acao)
                 botao.pack(side="right", padx=2)
 
-            nome = ctk.CTkLabel(
-                linha, text=f"{posicao + 1}. {Path(arquivo).name}", anchor="w"
+            nome = f"{posicao + 1}. {Path(arquivo).name}"
+            ctk.CTkLabel(linha, text=nome, anchor="w").pack(
+                side="left", fill="x", expand=True
             )
-            nome.pack(side="left", fill="x", expand=True)
 
-        pode_juntar = len(self.arquivos) >= 2
-        self.botao_juntar.configure(state="normal" if pode_juntar else "disabled")
-        self.mensagem.configure(
-            text=f"PDFs na lista: {len(self.arquivos)}"
-            if pode_juntar
-            else "Adicione pelo menos dois PDFs."
+        pronto = len(self.arquivos) >= self.minimo
+        self.botao_criar.configure(state="normal" if pronto else "disabled")
+        self.mostrar_mensagem(
+            f"Na lista: {len(self.arquivos)}. Mínimo para criar: {self.minimo}."
         )
 
-    def salvar_pdf(self):
-        nome = datetime.now().strftime("gctools_%Y%m%d_%H%M%S.pdf")
-        destino = filedialog.asksaveasfilename(
-            title="Onde salvar o PDF?",
-            initialfile=nome,
-            defaultextension=".pdf",
-            filetypes=[("Arquivo PDF", "*.pdf")],
+    def criar(self):
+        destino = self.perguntar_arquivo(TIPO_PDF)
+        self.executar(self.funcao, self.arquivos, destino=destino)
+
+
+class AbaUmPdf(Aba):
+    """Aba que trabalha com um PDF só. Os botões ligam depois da escolha."""
+
+    def __init__(self, pai):
+        super().__init__(pai)
+        self.pdf = None
+        self.botoes = []
+        self.criar_botao("1. Escolher PDF", self.escolher)
+        self.nome = ctk.CTkLabel(self, text="Nenhum PDF escolhido.", wraplength=600)
+        self.nome.pack(anchor="w")
+
+    def criar_acao(self, texto, acao):
+        self.botoes.append(self.criar_botao(texto, acao, ativo=False))
+
+    def escolher(self):
+        escolhido = filedialog.askopenfilename(
+            title="Escolha o PDF", filetypes=[TIPO_PDF]
         )
-        if not destino:
+        if not escolhido:
             return
+        self.pdf = escolhido
+        self.nome.configure(text=Path(escolhido).name)
+        self.mostrar_mensagem("")
+        for botao in self.botoes:
+            botao.configure(state="normal")
 
-        self.mensagem.configure(text="Juntando os PDFs...")
-        self.update_idletasks()
 
-        try:
-            juntar_pdfs(self.arquivos, destino)
-        except (OSError, ValueError) as erro:
-            self.mensagem.configure(text=f"Não foi possível juntar: {erro}")
-        else:
-            self.mensagem.configure(text=f"Pronto! PDF salvo em: {destino}")
+class AbaDividir(AbaUmPdf):
+    def __init__(self, pai):
+        super().__init__(pai)
+        ctk.CTkLabel(self, text="Páginas que você quer, por exemplo: 1-3, 5").pack(
+            anchor="w", pady=(15, 0)
+        )
+        self.paginas = ctk.CTkEntry(self, width=200)
+        self.paginas.pack(anchor="w")
+        self.criar_acao("2. Salvar só essas páginas", self.separar)
+        ctk.CTkLabel(self, text="Ou crie um PDF para cada página:").pack(
+            anchor="w", pady=(15, 0)
+        )
+        self.criar_acao("2. Separar todas", self.separar_todas)
+
+    def separar(self):
+        if not self.paginas.get().strip():
+            self.mostrar_mensagem("Escreva as páginas antes de salvar.")
+            return
+        destino = self.perguntar_arquivo(TIPO_PDF)
+        self.executar(separar_paginas, self.pdf, self.paginas.get(), destino=destino)
+
+    def separar_todas(self):
+        self.executar(dividir_tudo, self.pdf, destino=self.perguntar_pasta())
+
+
+class AbaEmImagens(AbaUmPdf):
+    def __init__(self, pai):
+        super().__init__(pai)
+        self.criar_acao("2. Salvar páginas como imagens", self.converter)
+
+    def converter(self):
+        self.executar(pdf_para_imagens, self.pdf, destino=self.perguntar_pasta())
+
+
+class AbaTexto(AbaUmPdf):
+    def __init__(self, pai):
+        super().__init__(pai)
+        self.criar_acao("2. Salvar em Word", self.salvar_word)
+        self.criar_acao("2. Salvar em texto (TXT)", self.salvar_txt)
+
+    def salvar_word(self):
+        self.executar(pdf_para_word, self.pdf, destino=self.perguntar_arquivo(TIPO_WORD))
+
+    def salvar_txt(self):
+        self.executar(pdf_para_txt, self.pdf, destino=self.perguntar_arquivo(TIPO_TEXTO))
+
+
+class AbaComprimir(AbaUmPdf):
+    def __init__(self, pai):
+        super().__init__(pai)
+        self.criar_acao("2. Salvar PDF menor", self.comprimir)
+
+    def comprimir(self):
+        self.executar(comprimir_pdf, self.pdf, destino=self.perguntar_arquivo(TIPO_PDF))
+
+
+class TelaPdf(ctk.CTkFrame):
+    """A tela Ferramentas PDF: junta todas as abas."""
+
+    def __init__(self, pai):
+        super().__init__(pai, fg_color="transparent")
+        abas = ctk.CTkTabview(self, anchor="w")
+        abas.pack(fill="both", expand=True, pady=(5, 0))
+
+        juntar = AbaLista(abas.add("Juntar"), juntar_pdfs, TIPO_PDF, minimo=2)
+        imagens = AbaLista(
+            abas.add("Imagens em PDF"), imagens_para_pdf, TIPO_IMAGEM, minimo=1
+        )
+        dividir = AbaDividir(abas.add("Dividir"))
+        em_imagens = AbaEmImagens(abas.add("PDF em imagens"))
+        texto = AbaTexto(abas.add("Word e texto"))
+        comprimir = AbaComprimir(abas.add("Comprimir"))
+        assinar = AbaAssinar(abas.add("Assinar"))
+
+        self.abas = abas
+        for aba in (juntar, imagens, dividir, em_imagens, texto, comprimir, assinar):
+            aba.pack(fill="both", expand=True, padx=10)

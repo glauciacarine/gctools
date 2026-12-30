@@ -45,11 +45,6 @@ class GCToolsApp(ctk.CTk):
         menu = ctk.CTkFrame(self, width=200, corner_radius=0)
         menu.grid(row=0, column=0, sticky="ns")
 
-        # O logotipo já tem o nome GCTools escrito na caixa
-        #imagem = ctk.CTkImage(self.logotipo, size=(110, 110))
-        #marca = ctk.CTkLabel(menu, text="", image=imagem)
-        #marca.pack(padx=20, pady=(15, 10))
-
         nome = ctk.CTkLabel(menu, text="GCTools", font=("Arial", 24, "bold"))
         nome.pack(padx=20, pady=(20, 30))
 
