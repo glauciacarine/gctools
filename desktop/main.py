@@ -7,6 +7,7 @@ from PIL import Image
 
 from desktop.tela_inicio import TelaInicio
 from desktop.tela_pdf import TelaPdf
+from desktop.tela_video import TelaVideo
 from desktop.tela_zip import TelaZip
 
 PASTA = Path(__file__).parent
@@ -76,6 +77,7 @@ class GCToolsApp(ctk.CTk):
             "Início": TelaInicio(area, self.logotipo),
             "ZIP": TelaZip(area),
             "Ferramentas PDF": TelaPdf(area),
+            "Vídeo": TelaVideo(area),
         }
 
     def mostrar_secao(self, secao):
