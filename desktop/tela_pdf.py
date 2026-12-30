@@ -14,12 +14,14 @@ from core.pdf.ferramentas import (
     separar_paginas,
 )
 from core.pdf.juntar import juntar_pdfs
+from core.pdf.ocr import ocr_para_pdf, ocr_para_txt, ocr_para_word
 from desktop.tela_assinar import AbaAssinar
 
 TIPO_PDF = ("Arquivo PDF", "*.pdf")
 TIPO_WORD = ("Documento do Word", "*.docx")
 TIPO_TEXTO = ("Arquivo de texto", "*.txt")
 TIPO_IMAGEM = ("Imagens", "*.jpg *.jpeg *.png *.webp *.bmp *.tif *.tiff")
+TIPO_PDF_OU_FOTO = ("PDF ou foto", f"*.pdf {TIPO_IMAGEM[1]}")
 
 
 class Aba(ctk.CTkFrame):
@@ -137,12 +139,15 @@ class AbaLista(Aba):
 class AbaUmPdf(Aba):
     """Aba que trabalha com um PDF só. Os botões ligam depois da escolha."""
 
+    tipo = TIPO_PDF
+    texto_escolher = "1. Escolher PDF"
+
     def __init__(self, pai):
         super().__init__(pai)
         self.pdf = None
         self.botoes = []
-        self.criar_botao("1. Escolher PDF", self.escolher)
-        self.nome = ctk.CTkLabel(self, text="Nenhum PDF escolhido.", wraplength=600)
+        self.criar_botao(self.texto_escolher, self.escolher)
+        self.nome = ctk.CTkLabel(self, text="Nenhum arquivo escolhido.", wraplength=600)
         self.nome.pack(anchor="w")
 
     def criar_acao(self, texto, acao):
@@ -150,7 +155,7 @@ class AbaUmPdf(Aba):
 
     def escolher(self):
         escolhido = filedialog.askopenfilename(
-            title="Escolha o PDF", filetypes=[TIPO_PDF]
+            title="Escolha o arquivo", filetypes=[self.tipo]
         )
         if not escolhido:
             return
@@ -208,6 +213,33 @@ class AbaTexto(AbaUmPdf):
         self.executar(pdf_para_txt, self.pdf, destino=self.perguntar_arquivo(TIPO_TEXTO))
 
 
+class AbaOcr(AbaUmPdf):
+    """Lê o texto de PDFs escaneados e fotos."""
+
+    tipo = TIPO_PDF_OU_FOTO
+    texto_escolher = "1. Escolher PDF ou foto"
+
+    def __init__(self, pai):
+        super().__init__(pai)
+        self.criar_acao("2. Salvar em Word", self.salvar_word)
+        self.criar_acao("2. Salvar em texto (TXT)", self.salvar_txt)
+        self.criar_acao("2. Salvar PDF pesquisável", self.salvar_pdf)
+
+    def salvar_word(self):
+        self.ler(ocr_para_word, TIPO_WORD)
+
+    def salvar_txt(self):
+        self.ler(ocr_para_txt, TIPO_TEXTO)
+
+    def salvar_pdf(self):
+        self.ler(ocr_para_pdf, TIPO_PDF)
+
+    def ler(self, funcao, tipo):
+        # mostrar_mensagem vai junto para avisar qual página está sendo lida
+        destino = self.perguntar_arquivo(tipo)
+        self.executar(funcao, self.pdf, self.mostrar_mensagem, destino=destino)
+
+
 class AbaComprimir(AbaUmPdf):
     def __init__(self, pai):
         super().__init__(pai)
@@ -232,9 +264,12 @@ class TelaPdf(ctk.CTkFrame):
         dividir = AbaDividir(abas.add("Dividir"))
         em_imagens = AbaEmImagens(abas.add("PDF em imagens"))
         texto = AbaTexto(abas.add("Word e texto"))
+        ocr = AbaOcr(abas.add("OCR"))
         comprimir = AbaComprimir(abas.add("Comprimir"))
         assinar = AbaAssinar(abas.add("Assinar"))
 
         self.abas = abas
-        for aba in (juntar, imagens, dividir, em_imagens, texto, comprimir, assinar):
+        for aba in (
+            juntar, imagens, dividir, em_imagens, texto, ocr, comprimir, assinar
+        ):
             aba.pack(fill="both", expand=True, padx=10)
