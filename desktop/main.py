@@ -5,7 +5,6 @@ from pathlib import Path
 import customtkinter as ctk
 from PIL import Image
 
-from desktop.tela_extrair import TelaExtrair
 from desktop.tela_inicio import TelaInicio
 from desktop.tela_pdf import TelaPdf
 from desktop.tela_zip import TelaZip
@@ -14,8 +13,7 @@ PASTA = Path(__file__).parent
 
 SECOES = [
     "Início",
-    "Compactar ZIP",
-    "Extrair ZIP",
+    "ZIP",
     "Ferramentas PDF",
     "Imagens",
     "Áudio",
@@ -76,8 +74,7 @@ class GCToolsApp(ctk.CTk):
         # Liga cada seção à tela dela
         self.telas = {
             "Início": TelaInicio(area, self.logotipo),
-            "Compactar ZIP": TelaZip(area),
-            "Extrair ZIP": TelaExtrair(area),
+            "ZIP": TelaZip(area),
             "Ferramentas PDF": TelaPdf(area),
         }
 
