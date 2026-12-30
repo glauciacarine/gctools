@@ -1,7 +1,16 @@
+import ctypes
+import sys
+from pathlib import Path
+
 import customtkinter as ctk
+from PIL import Image
 
 from desktop.tela_extrair import TelaExtrair
+from desktop.tela_inicio import TelaInicio
+from desktop.tela_pdf import TelaPdf
 from desktop.tela_zip import TelaZip
+
+PASTA = Path(__file__).parent
 
 SECOES = [
     "Início",
@@ -21,6 +30,8 @@ class GCToolsApp(ctk.CTk):
 
         self.title("GCTools")
         self.geometry("900x600")
+        self.iconbitmap(str(PASTA / "gctools.ico"))
+        self.logotipo = Image.open(PASTA / "gctools-logo.png")
 
         # A coluna 1 (área principal) e a linha 0 crescem com a janela
         self.grid_columnconfigure(1, weight=1)
@@ -33,6 +44,11 @@ class GCToolsApp(ctk.CTk):
     def criar_menu(self):
         menu = ctk.CTkFrame(self, width=200, corner_radius=0)
         menu.grid(row=0, column=0, sticky="ns")
+
+        # O logotipo já tem o nome GCTools escrito na caixa
+        #imagem = ctk.CTkImage(self.logotipo, size=(110, 110))
+        #marca = ctk.CTkLabel(menu, text="", image=imagem)
+        #marca.pack(padx=20, pady=(15, 10))
 
         nome = ctk.CTkLabel(menu, text="GCTools", font=("Arial", 24, "bold"))
         nome.pack(padx=20, pady=(20, 30))
@@ -64,8 +80,10 @@ class GCToolsApp(ctk.CTk):
 
         # Liga cada seção à tela dela
         self.telas = {
+            "Início": TelaInicio(area, self.logotipo),
             "Compactar ZIP": TelaZip(area),
             "Extrair ZIP": TelaExtrair(area),
+            "Ferramentas PDF": TelaPdf(area),
         }
 
     def mostrar_secao(self, secao):
@@ -79,5 +97,9 @@ class GCToolsApp(ctk.CTk):
 
 
 if __name__ == "__main__":
+    # Faz a barra de tarefas do Windows usar o ícone do GCTools, não o do Python
+    if sys.platform == "win32":
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("GCTools")
+
     app = GCToolsApp()
     app.mainloop()
