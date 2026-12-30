@@ -1,9 +1,12 @@
 import customtkinter as ctk
+
+from desktop.tela_extrair import TelaExtrair
 from desktop.tela_zip import TelaZip
 
 SECOES = [
     "Início",
     "Compactar ZIP",
+    "Extrair ZIP",
     "Ferramentas PDF",
     "Imagens",
     "Áudio",
@@ -58,15 +61,21 @@ class GCToolsApp(ctk.CTk):
 
         self.titulo = ctk.CTkLabel(area, text="", font=("Arial", 28, "bold"))
         self.titulo.pack(anchor="w")
-        self.tela_zip = TelaZip(area)
+
+        # Liga cada seção à tela dela
+        self.telas = {
+            "Compactar ZIP": TelaZip(area),
+            "Extrair ZIP": TelaExtrair(area),
+        }
 
     def mostrar_secao(self, secao):
         self.titulo.configure(text=secao)
-                # Mostra a tela do ZIP só na seção dela
-        if secao == "Compactar ZIP":
-            self.tela_zip.pack(fill="both", expand=True)
-        else:
-            self.tela_zip.pack_forget()
+
+        # Esconde todas as telas e mostra só a da seção escolhida
+        for tela in self.telas.values():
+            tela.pack_forget()
+        if secao in self.telas:
+            self.telas[secao].pack(fill="both", expand=True)
 
 
 if __name__ == "__main__":
