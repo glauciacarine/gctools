@@ -15,7 +15,6 @@ from core.pdf.ferramentas import (
 from core.pdf.juntar import juntar_pdfs
 from core.pdf.ocr import ocr_para_pdf, ocr_para_txt, ocr_para_word
 from desktop.comum import Aba, ListaDeArquivos, perguntar_destino
-from desktop.tela_assinar import AbaAssinar
 
 TIPO_PDF = ("Arquivo PDF", "*.pdf")
 TIPO_WORD = ("Documento do Word", "*.docx")
@@ -179,7 +178,7 @@ class AbaComprimir(AbaUmPdf):
 
 
 class TelaPdf(ctk.CTkFrame):
-    """A tela Ferramentas PDF: junta todas as abas."""
+    """A tela PDF: junta todas as abas."""
 
     def __init__(self, pai):
         super().__init__(pai, fg_color="transparent")
@@ -195,10 +194,7 @@ class TelaPdf(ctk.CTkFrame):
         texto = AbaTexto(abas.add("Word e texto"))
         ocr = AbaOcr(abas.add("OCR"))
         comprimir = AbaComprimir(abas.add("Comprimir"))
-        assinar = AbaAssinar(abas.add("Assinar"))
 
         self.abas = abas
-        for aba in (
-            juntar, imagens, dividir, em_imagens, texto, ocr, comprimir, assinar
-        ):
+        for aba in (juntar, imagens, dividir, em_imagens, texto, ocr, comprimir):
             aba.pack(fill="both", expand=True, padx=10)

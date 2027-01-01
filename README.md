@@ -5,7 +5,8 @@ Central de ferramentas para o dia a dia, que funciona no seu computador e sem in
 ## O que ele faz
 
 - **ZIP:** compactar e extrair.
-- **PDF:** juntar, dividir, converter, comprimir, ler texto de imagens (OCR) e assinar.
+- **PDF:** juntar, dividir, converter, comprimir, ler texto de imagens (OCR).
+- **Assinar:** colocar a sua assinatura em um PDF.
 - **Vídeo:** cortar, juntar, converter, comprimir, extrair áudio e colocar legendas.
 - **Em construção:** Imagens, Áudio e Organizador.
 

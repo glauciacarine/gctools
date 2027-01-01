@@ -7,6 +7,7 @@ from tkinter import messagebox
 import customtkinter as ctk
 from PIL import Image
 
+from desktop.tela_assinar import AbaAssinar
 from desktop.tela_inicio import TelaInicio
 from desktop.tela_pdf import TelaPdf
 from desktop.tela_video import TelaVideo
@@ -17,7 +18,8 @@ PASTA = Path(__file__).parent
 SECOES = [
     "Início",
     "ZIP",
-    "Ferramentas PDF",
+    "PDF",
+    "Assinar",
     "Imagens",
     "Áudio",
     "Vídeo",
@@ -78,7 +80,8 @@ class GCToolsApp(ctk.CTk):
         self.telas = {
             "Início": TelaInicio(area, self.logotipo),
             "ZIP": TelaZip(area),
-            "Ferramentas PDF": TelaPdf(area),
+            "PDF": TelaPdf(area),
+            "Assinar": AbaAssinar(area),
             "Vídeo": TelaVideo(area),
         }
         # Aparece nas seções que ainda não têm tela
