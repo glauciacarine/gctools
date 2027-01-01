@@ -1,6 +1,5 @@
 import re
 import subprocess
-from contextlib import contextmanager
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
@@ -8,6 +7,8 @@ from tempfile import TemporaryDirectory, TemporaryFile
 
 import imageio_ffmpeg
 from PIL import Image
+
+from core.arquivos import salvar_com_seguranca
 
 FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
 
@@ -83,21 +84,6 @@ class Tarefa:
                 raise ValueError(f"o FFmpeg não conseguiu terminar. Detalhe: {detalhe}")
 
 
-@contextmanager
-def salvar_com_seguranca(destino, originais):
-    """Grava com nome provisório e só troca para o nome final se der tudo certo."""
-    destino = Path(destino)
-    if destino.resolve() in [Path(original).resolve() for original in originais]:
-        raise ValueError("o arquivo novo não pode substituir o original.")
-
-    provisorio = destino.with_name(f"{destino.stem}.parcial{destino.suffix}")
-    try:
-        yield provisorio
-        provisorio.replace(destino)
-    finally:
-        provisorio.unlink(missing_ok=True)
-
-
 def ler_video(arquivo):
     """Descobre a duração, o tamanho e se o vídeo tem som."""
     resposta = subprocess.run(
@@ -170,11 +156,14 @@ def cortar(tarefa, arquivo, inicio, fim, destino):
     """Salva só o trecho entre o início e o fim."""
     video = ler_video(arquivo)
     comeco, final = ler_tempo(inicio), ler_tempo(fim)
-    if final <= comeco:
-        raise ValueError("o fim precisa vir depois do começo.")
     # Aceita até 1 segundo a mais, porque a duração mostrada é arredondada
     if video.duracao and final > video.duracao + 1:
         raise ValueError(f"o vídeo termina em {escrever_tempo(video.duracao)}.")
+    # A tela só mostra segundos inteiros. Escolher o último é pedir até o fim.
+    if final == int(video.duracao):
+        final = video.duracao
+    if final <= comeco:
+        raise ValueError("o fim precisa vir depois do começo.")
 
     trecho = final - comeco
     with salvar_com_seguranca(destino, [arquivo]) as provisorio:

@@ -1,7 +1,8 @@
 import pypdfium2 as pdfium
 from PIL import Image, ImageChops, ImageDraw, ImageFont, ImageOps
 
-from core.pdf.ferramentas import abrir_pdf, explicar_erros, salvar_com_seguranca
+from core.arquivos import salvar_com_seguranca
+from core.pdf.ferramentas import abrir_desenho, abrir_pdf, explicar_erros
 
 # Fontes com jeito de letra à mão. O Windows traz as primeiras; o Office, as outras.
 FONTES = {
@@ -114,7 +115,7 @@ def contar_paginas(arquivo):
 
 def desenhar_pagina(arquivo, numero, largura_maxima, altura_maxima):
     """Transforma uma página em imagem, para mostrar na tela."""
-    with explicar_erros(arquivo), pdfium.PdfDocument(arquivo) as pdf:
+    with explicar_erros(arquivo), abrir_desenho(arquivo) as pdf:
         pagina = pdf[numero]
         largura, altura = pagina.get_size()
         escala = min(largura_maxima / largura, altura_maxima / altura)
@@ -142,7 +143,7 @@ def assinar_pdf(arquivo, assinatura, numero, centro, largura, destino):
     """Coloca a assinatura na página escolhida e salva um PDF novo."""
     with explicar_erros(arquivo):
         abrir_pdf(arquivo)
-        with pdfium.PdfDocument(arquivo) as pdf:
+        with abrir_desenho(arquivo) as pdf:
             pagina = pdf[numero]
 
             # Mede a página em pontos bem pequenos, para a posição ficar exata

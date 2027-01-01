@@ -2,17 +2,17 @@ from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-import pypdfium2 as pdfium
 from pypdf import PdfReader, PdfWriter, Transformation
 from tesserocr import PyTessBaseAPI
 
+from core.arquivos import salvar_com_seguranca
 from core.pdf.ferramentas import (
+    abrir_desenho,
     abrir_pdf,
     explicar_erros,
     imagens_para_pdf,
     pdf_para_txt,
     pdf_para_word,
-    salvar_com_seguranca,
 )
 
 # Pasta com os dados do idioma português
@@ -61,29 +61,22 @@ def reconhecer(arquivo, pasta, avisar):
     lidas = 0
     achou_texto = False
 
-    with (
-        pdfium.PdfDocument(arquivo) as pdf,
-        PyTessBaseAPI(path=str(DADOS), lang="por") as leitor,
-    ):
+    with PyTessBaseAPI(path=str(DADOS), lang="por") as leitor:
         # Pede ao leitor um PDF só com o texto, sem a imagem
         leitor.SetVariable("tessedit_create_pdf", "1")
         leitor.SetVariable("textonly_pdf", "1")
 
         for numero in range(total):
             avisar(f"Lendo a página {numero + 1} de {total}...")
-            pagina = pdf[numero]
-            if len(pagina.get_textpage().get_text_range().strip()) >= 20:
+            desenho = pasta / f"pagina_{numero}.png"
+            pontos = desenhar_se_precisar(arquivo, numero, desenho)
+            if pontos is None:
                 # Esta página já tem texto de verdade
                 continue
             lidas += 1
 
-            # Desenha a página com 300 pontos por polegada, ou menos se for enorme
-            pontos = min(300, 5000 * 72 / max(pagina.get_size()))
-            imagem = pagina.render(scale=pontos / 72).to_pil().convert("RGB")
             leitor.SetVariable("user_defined_dpi", str(int(pontos)))
             saida = pasta / f"texto_{numero}"
-            desenho = pasta / f"pagina_{numero}.png"
-            imagem.save(desenho)
             leitor.ProcessPages(str(saida), str(desenho))
             desenho.unlink()
             achou_texto = achou_texto or bool(leitor.GetUTF8Text().strip())
@@ -97,6 +90,18 @@ def reconhecer(arquivo, pasta, avisar):
     resultado = pasta / "resultado.pdf"
     pdf_novo.write(resultado)
     return resultado
+
+
+def desenhar_se_precisar(arquivo, numero, desenho):
+    """Salva a página como imagem e devolve a nitidez, ou None se já tem texto."""
+    with abrir_desenho(arquivo) as pdf:
+        pagina = pdf[numero]
+        if len(pagina.get_textpage().get_text_range().strip()) >= 20:
+            return None
+        # Usa 300 pontos por polegada, ou menos se a página for enorme
+        pontos = min(300, 5000 * 72 / max(pagina.get_size()))
+        pagina.render(scale=pontos / 72).to_pil().convert("RGB").save(desenho)
+    return pontos
 
 
 def colocar_texto(pagina, pdf_do_texto):

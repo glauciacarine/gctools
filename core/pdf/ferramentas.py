@@ -1,8 +1,8 @@
 import re
-import shutil
 from contextlib import contextmanager
 from io import BytesIO
 from pathlib import Path
+from threading import RLock
 
 import pypdfium2 as pdfium
 from docx import Document
@@ -10,10 +10,13 @@ from PIL import Image, ImageOps
 from pypdf import PdfReader, PdfWriter
 from pypdf.errors import PyPdfError
 
-from core.compression.extrator import criar_pasta_nova
+from core.arquivos import salvar_com_seguranca, salvar_em_pasta_nova
 
 # Tamanho de uma folha A4, em polegadas
 A4_MENOR, A4_MAIOR = 8.27, 11.69
+
+# O pypdfium2 só aceita um trabalho por vez. A trava faz os outros esperarem.
+TRAVA = RLock()
 
 
 # ---------- Partes usadas por todas as ferramentas ----------
@@ -30,29 +33,10 @@ def explicar_erros(arquivo):
 
 
 @contextmanager
-def salvar_com_seguranca(destino, originais):
-    """Grava com nome provisório e só troca para o nome final se der tudo certo."""
-    destino = Path(destino)
-    if destino.resolve() in [Path(original).resolve() for original in originais]:
-        raise ValueError("O arquivo novo não pode substituir o original.")
-
-    provisorio = destino.with_name(destino.name + ".parcial")
-    try:
-        yield provisorio
-        provisorio.replace(destino)
-    finally:
-        provisorio.unlink(missing_ok=True)
-
-
-@contextmanager
-def salvar_em_pasta_nova(pasta_destino, nome):
-    """Cria uma pasta nova e a apaga se algo falhar no meio do caminho."""
-    pasta = criar_pasta_nova(Path(pasta_destino), nome)
-    try:
-        yield pasta
-    except BaseException:
-        shutil.rmtree(pasta, ignore_errors=True)
-        raise
+def abrir_desenho(arquivo):
+    """Abre o PDF para desenhar páginas ou ler textos, um trabalho por vez."""
+    with TRAVA, pdfium.PdfDocument(arquivo) as pdf:
+        yield pdf
 
 
 def abrir_pdf(arquivo):
@@ -138,7 +122,7 @@ def pdf_para_imagens(arquivo, pasta_destino):
     with explicar_erros(arquivo):
         abrir_pdf(arquivo)
         with (
-            pdfium.PdfDocument(arquivo) as pdf,
+            abrir_desenho(arquivo) as pdf,
             salvar_em_pasta_nova(pasta_destino, f"{nome}_imagens") as pasta,
         ):
             for numero, pagina in enumerate(pdf, start=1):
@@ -156,7 +140,7 @@ def ler_textos(arquivo):
     textos = []
     with explicar_erros(arquivo):
         abrir_pdf(arquivo)
-        with pdfium.PdfDocument(arquivo) as pdf:
+        with abrir_desenho(arquivo) as pdf:
             for pagina in pdf:
                 texto = pagina.get_textpage().get_text_range()
                 # Arruma quebras de linha e hifens e tira caracteres invisíveis
