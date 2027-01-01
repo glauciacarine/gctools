@@ -1,5 +1,4 @@
 import threading
-from datetime import datetime
 from pathlib import Path
 from tkinter import filedialog
 
@@ -20,6 +19,7 @@ from core.video.ferramentas import (
     ler_video,
     ver_momento,
 )
+from desktop.comum import Aba, ListaDeArquivos, perguntar_destino
 
 TIPO_VIDEO = ("Vídeos", "*.mp4 *.mkv *.webm *.mov *.avi *.wmv *.m4v *.mpg *.mpeg *.3gp")
 TIPO_LEGENDA = ("Legendas", "*.srt *.vtt *.ass")
@@ -31,17 +31,14 @@ NIVEIS = {"Boa qualidade": (1080, 26), "Arquivo menor": (720, 30)}
 LARGURA, ALTURA = 336, 189
 
 
-class AbaVideo(ctk.CTkFrame):
-    """O que todas as abas têm em comum: progresso, Cancelar e mensagem."""
+class AbaVideo(Aba):
+    """Acrescenta a barra de progresso e o botão Cancelar."""
 
     def __init__(self, pai):
-        super().__init__(pai, fg_color="transparent")
+        super().__init__(pai)
         self.tarefa = None
-        self.resultado = ""
-        self.botoes = []
 
         # Fica preso embaixo e só aparece enquanto um vídeo está sendo feito
-        self.mensagem = ctk.CTkLabel(self, text="", wraplength=600, justify="left")
         self.mensagem.pack(side="bottom", anchor="w", pady=8)
         self.andamento = ctk.CTkFrame(self, fg_color="transparent")
         self.barra = ctk.CTkProgressBar(self.andamento, width=400)
@@ -50,66 +47,27 @@ class AbaVideo(ctk.CTkFrame):
             self.andamento, text="Cancelar", width=90, command=self.cancelar
         ).pack(side="left")
 
-    def criar_botao(self, texto, acao):
-        botao = ctk.CTkButton(self, text=texto, command=acao)
-        botao.pack(anchor="w", pady=8)
-        self.botoes.append(botao)
-        return botao
-
-    def avisar(self, texto):
-        self.mensagem.configure(text=texto)
-
-    def perguntar_destino(self, extensao):
-        return filedialog.asksaveasfilename(
-            title="Onde salvar?",
-            initialfile=datetime.now().strftime("gctools_%Y%m%d_%H%M%S") + extensao,
-            defaultextension=extensao,
-            filetypes=[(f"Arquivo {extensao[1:].upper()}", f"*{extensao}")],
-        )
-
-    def executar(self, funcao, *dados, extensao):
-        destino = self.perguntar_destino(extensao)
+    def comecar(self, funcao, *dados, extensao):
+        destino = perguntar_destino((f"Arquivo {extensao[1:].upper()}", f"*{extensao}"))
         if not destino:
             return
-
-        for botao in self.botoes:
-            botao.configure(state="disabled")
+        self.tarefa = Tarefa()
         self.barra.set(0)
         self.andamento.pack(side="bottom", anchor="w", pady=8)
+        self.executar(funcao, self.tarefa, *dados, destino=destino)
 
-        # O vídeo é feito em paralelo, para a janela não travar
-        self.tarefa = Tarefa()
-        self.trabalho = threading.Thread(
-            target=self.trabalhar, args=(funcao, *dados, destino)
-        )
-        self.trabalho.start()
-        self.acompanhar()
+    def mostrar_andamento(self):
+        self.barra.set(self.tarefa.progresso)
+        self.avisar(f"Trabalhando... {self.tarefa.progresso:.0%}")
 
-    def trabalhar(self, funcao, *dados):
-        # Esta parte roda em paralelo, por isso não mexe em nada da tela
-        try:
-            destino = funcao(self.tarefa, *dados)
-        except Cancelado:
-            self.resultado = "Cancelado. Nenhum arquivo foi criado."
-        except (OSError, ValueError) as erro:
-            self.resultado = f"Não deu certo: {erro}"
-        except Exception as erro:
-            self.resultado = f"Aconteceu um erro inesperado: {erro!r}"
-        else:
-            self.resultado = f"Pronto! Salvo em: {destino}"
-
-    def acompanhar(self):
-        # Olha o andamento cinco vezes por segundo, até o trabalho acabar
-        if self.trabalho.is_alive():
-            self.barra.set(self.tarefa.progresso)
-            self.avisar(f"Trabalhando... {self.tarefa.progresso:.0%}")
-            self.after(200, self.acompanhar)
-            return
-
+    def atualizar_botoes(self):
+        super().atualizar_botoes()
         self.andamento.pack_forget()
-        for botao in self.botoes:
-            botao.configure(state="normal")
-        self.avisar(self.resultado)
+
+    def explicar(self, erro):
+        if isinstance(erro, Cancelado):
+            return "Cancelado. Nenhum arquivo foi criado."
+        return super().explicar(erro)
 
     def cancelar(self):
         if self.tarefa:
@@ -155,7 +113,7 @@ class AbaUmVideo(AbaVideo):
         if not self.video:
             self.avisar("Escolha o vídeo primeiro.")
             return
-        self.executar(funcao, self.video, *dados, extensao=extensao)
+        self.comecar(funcao, self.video, *dados, extensao=extensao)
 
 
 class AbaCortar(AbaUmVideo):
@@ -301,9 +259,8 @@ class AbaCortar(AbaUmVideo):
 class AbaJuntar(AbaVideo):
     def __init__(self, pai):
         super().__init__(pai)
-        self.videos = []
         self.criar_botao("1. Adicionar vídeos", self.adicionar)
-        self.lista = ctk.CTkScrollableFrame(self, height=150)
+        self.lista = ListaDeArquivos(self, altura=150)
         self.lista.pack(fill="x", pady=8)
         self.criar_botao("2. Juntar vídeos", self.salvar)
         self.avisar("O vídeo final fica com o tamanho do primeiro da lista.")
@@ -312,47 +269,14 @@ class AbaJuntar(AbaVideo):
         escolhidos = filedialog.askopenfilenames(
             title="Escolha os vídeos", filetypes=[TIPO_VIDEO]
         )
-        self.videos.extend(escolhidos)
-        self.mostrar_lista()
-
-    def mover(self, posicao, passo):
-        nova = posicao + passo
-        if 0 <= nova < len(self.videos):
-            video = self.videos.pop(posicao)
-            self.videos.insert(nova, video)
-            self.mostrar_lista()
-
-    def remover(self, posicao):
-        self.videos.pop(posicao)
-        self.mostrar_lista()
-
-    def mostrar_lista(self):
-        # Apaga as linhas antigas e desenha a lista de novo
-        for linha in self.lista.winfo_children():
-            linha.destroy()
-
-        for posicao, video in enumerate(self.videos):
-            linha = ctk.CTkFrame(self.lista, fg_color="transparent")
-            linha.pack(fill="x", pady=2)
-            acoes = [
-                ("X", lambda p=posicao: self.remover(p)),
-                ("↓", lambda p=posicao: self.mover(p, 1)),
-                ("↑", lambda p=posicao: self.mover(p, -1)),
-            ]
-            for texto, acao in acoes:
-                botao = ctk.CTkButton(linha, text=texto, width=32, command=acao)
-                botao.pack(side="right", padx=2)
-            nome = f"{posicao + 1}. {Path(video).name}"
-            ctk.CTkLabel(linha, text=nome, anchor="w").pack(
-                side="left", fill="x", expand=True
-            )
+        self.lista.adicionar(escolhidos)
 
     def salvar(self):
-        if len(self.videos) < 2:
+        if len(self.lista.arquivos) < 2:
             self.avisar("Adicione pelo menos dois vídeos.")
             return
         # Manda uma cópia da lista, para ela poder mudar durante o trabalho
-        self.executar(juntar, list(self.videos), extensao=".mp4")
+        self.comecar(juntar, list(self.lista.arquivos), extensao=".mp4")
 
 
 class AbaConverter(AbaUmVideo):

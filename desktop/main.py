@@ -1,6 +1,8 @@
 import ctypes
 import sys
+import tkinter as tk
 from pathlib import Path
+from tkinter import messagebox
 
 import customtkinter as ctk
 from PIL import Image
@@ -79,15 +81,25 @@ class GCToolsApp(ctk.CTk):
             "Ferramentas PDF": TelaPdf(area),
             "Vídeo": TelaVideo(area),
         }
+        # Aparece nas seções que ainda não têm tela
+        self.em_construcao = ctk.CTkLabel(area, text="Em construção", font=("Arial", 20))
 
     def mostrar_secao(self, secao):
         self.titulo.configure(text=secao)
 
-        # Esconde todas as telas e mostra só a da seção escolhida
-        for tela in self.telas.values():
+        # Esconde tudo e mostra só a tela da seção escolhida
+        for tela in (*self.telas.values(), self.em_construcao):
             tela.pack_forget()
-        if secao in self.telas:
-            self.telas[secao].pack(fill="both", expand=True)
+        tela = self.telas.get(secao, self.em_construcao)
+        tela.pack(fill="both", expand=True)
+
+    def report_callback_exception(self, tipo, erro, rastro):
+        """Mostra os erros que nenhuma tela esperava, em vez de escondê-los."""
+        if issubclass(tipo, tk.TclError):
+            # Avisos internos da janela continuam só no terminal
+            super().report_callback_exception(tipo, erro, rastro)
+        else:
+            messagebox.showerror("GCTools", f"Aconteceu um erro inesperado: {erro!r}")
 
 
 if __name__ == "__main__":

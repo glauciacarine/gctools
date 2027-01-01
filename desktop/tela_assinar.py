@@ -1,5 +1,4 @@
 import tkinter as tk
-from datetime import datetime
 from tkinter import filedialog
 
 import customtkinter as ctk
@@ -11,12 +10,15 @@ from core.pdf.assinar import (
     contar_paginas,
     desenhar_pagina,
 )
+from desktop.comum import Aba, perguntar_destino
 from desktop.janela_assinatura import JanelaAssinatura
 
+TIPO_PDF = ("Arquivo PDF", "*.pdf")
 
-class AbaAssinar(ctk.CTkFrame):
+
+class AbaAssinar(Aba):
     def __init__(self, pai):
-        super().__init__(pai, fg_color="transparent")
+        super().__init__(pai)
         self.pdf = None
         self.assinatura = None
         self.pagina = 0
@@ -34,12 +36,12 @@ class AbaAssinar(ctk.CTkFrame):
         lado = ctk.CTkFrame(self, fg_color="transparent")
         lado.pack(side="left", fill="y", padx=(0, 15))
 
-        ctk.CTkButton(lado, text="1. Escolher PDF", command=self.escolher_pdf).pack(
-            anchor="w", pady=(5, 8)
+        botao_pdf = ctk.CTkButton(lado, text="1. Escolher PDF", command=self.escolher_pdf)
+        botao_pdf.pack(anchor="w", pady=(5, 8))
+        botao_criar = ctk.CTkButton(
+            lado, text="2. Criar assinatura", command=self.criar_assinatura
         )
-        ctk.CTkButton(lado, text="2. Criar assinatura", command=self.criar_assinatura).pack(
-            anchor="w", pady=(0, 12)
-        )
+        botao_criar.pack(anchor="w", pady=(0, 12))
 
         paginas = ctk.CTkFrame(lado, fg_color="transparent")
         paginas.pack(anchor="w", pady=(0, 8))
@@ -63,7 +65,9 @@ class AbaAssinar(ctk.CTkFrame):
             lado, text="3. Salvar PDF assinado", command=self.salvar, state="disabled"
         )
         self.botao_salvar.pack(anchor="w", pady=(0, 8))
+        self.botoes = [botao_pdf, botao_criar, self.botao_salvar]
 
+        # Nesta aba, a mensagem fica na coluna dos botões
         self.mensagem = ctk.CTkLabel(
             lado, text="Comece escolhendo o PDF.", wraplength=210, justify="left"
         )
@@ -71,14 +75,14 @@ class AbaAssinar(ctk.CTkFrame):
 
     def escolher_pdf(self):
         escolhido = filedialog.askopenfilename(
-            title="Escolha o PDF", filetypes=[("Arquivo PDF", "*.pdf")]
+            title="Escolha o PDF", filetypes=[TIPO_PDF]
         )
         if not escolhido:
             return
         try:
             total = contar_paginas(escolhido)
         except (OSError, ValueError) as erro:
-            self.mensagem.configure(text=str(erro))
+            self.avisar(str(erro))
             return
 
         # Começa na última página, onde costuma ficar a assinatura
@@ -109,7 +113,7 @@ class AbaAssinar(ctk.CTkFrame):
             self.total = 0
             self.folha.pack_forget()
             self.botao_salvar.configure(state="disabled")
-            self.mensagem.configure(text=str(erro))
+            self.avisar(str(erro))
             return
         self.texto_pagina.configure(text=f"Página {self.pagina + 1} de {self.total}")
         self.folha.pack(side="left", anchor="n", pady=5)
@@ -117,10 +121,10 @@ class AbaAssinar(ctk.CTkFrame):
 
     def mostrar_folha(self):
         """Desenha a página com a assinatura por cima."""
-        pronto = bool(self.pdf and self.assinatura)
-        self.botao_salvar.configure(state="normal" if pronto else "disabled")
+        if not self.trabalho:
+            self.atualizar_botoes()
         if not self.pdf:
-            self.mensagem.configure(text="Agora escolha o PDF.")
+            self.avisar("Agora escolha o PDF.")
             return
 
         folha = self.desenho.copy()
@@ -133,9 +137,9 @@ class AbaAssinar(ctk.CTkFrame):
                 (max(direita - esquerda, 1), max(base - topo, 1))
             )
             folha.paste(pequena, (esquerda, topo), pequena)
-            self.mensagem.configure(text="Clique na página onde quer a assinatura.")
+            self.avisar("Clique na página onde quer a assinatura.")
         else:
-            self.mensagem.configure(text="Agora crie a assinatura.")
+            self.avisar("Agora crie a assinatura.")
 
         self.imagem_folha = ImageTk.PhotoImage(folha)
         self.folha.configure(image=self.imagem_folha)
@@ -145,25 +149,18 @@ class AbaAssinar(ctk.CTkFrame):
         self.centro = (clique.x / largura, clique.y / altura)
         self.mostrar_folha()
 
+    def atualizar_botoes(self):
+        super().atualizar_botoes()
+        if not (self.pdf and self.assinatura):
+            self.botao_salvar.configure(state="disabled")
+
     def salvar(self):
-        destino = filedialog.asksaveasfilename(
-            title="Onde salvar o PDF assinado?",
-            initialfile=datetime.now().strftime("gctools_%Y%m%d_%H%M%S.pdf"),
-            defaultextension=".pdf",
-            filetypes=[("Arquivo PDF", "*.pdf")],
+        self.executar(
+            assinar_pdf,
+            self.pdf,
+            self.assinatura,
+            self.pagina,
+            self.centro,
+            self.tamanho.get(),
+            destino=perguntar_destino(TIPO_PDF, "Onde salvar o PDF assinado?"),
         )
-        if not destino:
-            return
-        try:
-            assinar_pdf(
-                self.pdf,
-                self.assinatura,
-                self.pagina,
-                self.centro,
-                self.tamanho.get(),
-                destino,
-            )
-        except (OSError, ValueError) as erro:
-            self.mensagem.configure(text=f"Não deu certo: {erro}")
-        else:
-            self.mensagem.configure(text=f"Pronto! Salvo em: {destino}")

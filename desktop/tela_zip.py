@@ -1,4 +1,3 @@
-from datetime import datetime
 from pathlib import Path
 from tkinter import filedialog
 
@@ -6,33 +5,22 @@ import customtkinter as ctk
 
 from core.compression.compactador import criar_zip
 from core.compression.extrator import extrair_zip
+from desktop.comum import Aba, perguntar_destino
 
 TIPO_ZIP = ("Arquivo ZIP", "*.zip")
 
 
-class AbaCompactar(ctk.CTkFrame):
+class AbaCompactar(Aba):
     """Escolhe arquivos e cria um ZIP com eles."""
 
     def __init__(self, pai):
-        super().__init__(pai, fg_color="transparent")
+        super().__init__(pai)
         self.arquivos = []
-
-        ctk.CTkButton(
-            self, text="1. Escolher arquivos", command=self.escolher_arquivos
-        ).pack(anchor="w", pady=8)
-
+        self.criar_botao("1. Escolher arquivos", self.escolher_arquivos)
         self.lista = ctk.CTkTextbox(self, height=200, state="disabled")
         self.lista.pack(fill="x", pady=8)
-
-        self.botao_criar = ctk.CTkButton(
-            self, text="2. Criar ZIP", command=self.salvar_zip, state="disabled"
-        )
-        self.botao_criar.pack(anchor="w", pady=8)
-
-        self.mensagem = ctk.CTkLabel(
-            self, text="Nenhum arquivo escolhido.", wraplength=600, justify="left"
-        )
-        self.mensagem.pack(anchor="w", pady=8)
+        self.botao_criar = self.criar_botao("2. Criar ZIP", self.salvar_zip, ativo=False)
+        self.avisar("Nenhum arquivo escolhido.")
 
     def escolher_arquivos(self):
         escolhidos = filedialog.askopenfilenames(title="Escolha os arquivos")
@@ -48,49 +36,23 @@ class AbaCompactar(ctk.CTkFrame):
         self.lista.configure(state="disabled")
 
         self.botao_criar.configure(state="normal")
-        self.mensagem.configure(text=f"Arquivos escolhidos: {len(nomes)}")
+        self.avisar(f"Arquivos escolhidos: {len(nomes)}")
 
     def salvar_zip(self):
-        destino = filedialog.asksaveasfilename(
-            title="Onde salvar o ZIP?",
-            initialfile=datetime.now().strftime("gctools_%Y%m%d_%H%M%S.zip"),
-            defaultextension=".zip",
-            filetypes=[TIPO_ZIP],
-        )
-        if not destino:
-            return
-
-        self.mensagem.configure(text="Criando o ZIP...")
-        self.update_idletasks()
-
-        try:
-            criar_zip(self.arquivos, destino)
-        except (OSError, ValueError) as erro:
-            self.mensagem.configure(text=f"Não deu certo: {erro}")
-        else:
-            self.mensagem.configure(text=f"Pronto! Salvo em: {destino}")
+        destino = perguntar_destino(TIPO_ZIP, "Onde salvar o ZIP?")
+        self.executar(criar_zip, self.arquivos, destino=destino)
 
 
-class AbaExtrair(ctk.CTkFrame):
+class AbaExtrair(Aba):
     """Escolhe um ZIP e tira os arquivos de dentro dele."""
 
     def __init__(self, pai):
-        super().__init__(pai, fg_color="transparent")
+        super().__init__(pai)
         self.arquivo_zip = None
-
-        ctk.CTkButton(self, text="1. Escolher ZIP", command=self.escolher_zip).pack(
-            anchor="w", pady=8
-        )
+        self.criar_botao("1. Escolher ZIP", self.escolher_zip)
         self.nome = ctk.CTkLabel(self, text="Nenhum ZIP escolhido.", wraplength=600)
         self.nome.pack(anchor="w")
-
-        self.botao_extrair = ctk.CTkButton(
-            self, text="2. Extrair", command=self.extrair, state="disabled"
-        )
-        self.botao_extrair.pack(anchor="w", pady=8)
-
-        self.mensagem = ctk.CTkLabel(self, text="", wraplength=600, justify="left")
-        self.mensagem.pack(anchor="w", pady=8)
+        self.botao_extrair = self.criar_botao("2. Extrair", self.extrair, ativo=False)
 
     def escolher_zip(self):
         escolhido = filedialog.askopenfilename(
@@ -102,22 +64,11 @@ class AbaExtrair(ctk.CTkFrame):
         self.arquivo_zip = escolhido
         self.nome.configure(text=Path(escolhido).name)
         self.botao_extrair.configure(state="normal")
-        self.mensagem.configure(text="")
+        self.avisar("")
 
     def extrair(self):
         destino = filedialog.askdirectory(title="Em que pasta extrair?")
-        if not destino:
-            return
-
-        self.mensagem.configure(text="Extraindo...")
-        self.update_idletasks()
-
-        try:
-            pasta_nova = extrair_zip(self.arquivo_zip, destino)
-        except (OSError, ValueError) as erro:
-            self.mensagem.configure(text=f"Não deu certo: {erro}")
-        else:
-            self.mensagem.configure(text=f"Pronto! Salvo em: {pasta_nova}")
+        self.executar(extrair_zip, self.arquivo_zip, destino=destino)
 
 
 class TelaZip(ctk.CTkFrame):

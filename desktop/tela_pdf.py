@@ -1,4 +1,3 @@
-from datetime import datetime
 from pathlib import Path
 from tkinter import filedialog
 
@@ -15,6 +14,7 @@ from core.pdf.ferramentas import (
 )
 from core.pdf.juntar import juntar_pdfs
 from core.pdf.ocr import ocr_para_pdf, ocr_para_txt, ocr_para_word
+from desktop.comum import Aba, ListaDeArquivos, perguntar_destino
 from desktop.tela_assinar import AbaAssinar
 
 TIPO_PDF = ("Arquivo PDF", "*.pdf")
@@ -24,48 +24,8 @@ TIPO_IMAGEM = ("Imagens", "*.jpg *.jpeg *.png *.webp *.bmp *.tif *.tiff")
 TIPO_PDF_OU_FOTO = ("PDF ou foto", f"*.pdf {TIPO_IMAGEM[1]}")
 
 
-class Aba(ctk.CTkFrame):
-    """O que todas as abas têm em comum: botões, mensagem e aviso de erro."""
-
-    def __init__(self, pai):
-        super().__init__(pai, fg_color="transparent")
-        self.mensagem = ctk.CTkLabel(self, text="", wraplength=600, justify="left")
-
-    def criar_botao(self, texto, acao, ativo=True):
-        botao = ctk.CTkButton(
-            self, text=texto, command=acao, state="normal" if ativo else "disabled"
-        )
-        botao.pack(anchor="w", pady=8)
-        return botao
-
-    def mostrar_mensagem(self, texto):
-        self.mensagem.configure(text=texto)
-        self.mensagem.pack(anchor="w", pady=8)
-        self.update_idletasks()
-
-    def perguntar_arquivo(self, tipo):
-        extensao = tipo[1].removeprefix("*")
-        return filedialog.asksaveasfilename(
-            title="Onde salvar?",
-            initialfile=datetime.now().strftime("gctools_%Y%m%d_%H%M%S") + extensao,
-            defaultextension=extensao,
-            filetypes=[tipo],
-        )
-
-    def perguntar_pasta(self):
-        return filedialog.askdirectory(title="Em que pasta salvar?")
-
-    def executar(self, funcao, *dados, destino):
-        # Se a janela de salvar foi cancelada, não há destino
-        if not destino:
-            return
-        self.mostrar_mensagem("Trabalhando...")
-        try:
-            resultado = funcao(*dados, destino)
-        except (OSError, ValueError) as erro:
-            self.mostrar_mensagem(f"Não deu certo: {erro}")
-        else:
-            self.mostrar_mensagem(f"Pronto! Salvo em: {resultado}")
+def perguntar_pasta():
+    return filedialog.askdirectory(title="Em que pasta salvar?")
 
 
 class AbaLista(Aba):
@@ -76,10 +36,9 @@ class AbaLista(Aba):
         self.funcao = funcao
         self.tipo = tipo
         self.minimo = minimo
-        self.arquivos = []
 
         self.criar_botao("1. Adicionar arquivos", self.adicionar)
-        self.lista = ctk.CTkScrollableFrame(self, height=170)
+        self.lista = ListaDeArquivos(self, altura=170, ao_mudar=self.lista_mudou)
         self.lista.pack(fill="x", pady=8)
         self.botao_criar = self.criar_botao("2. Criar PDF", self.criar, ativo=False)
 
@@ -87,53 +46,25 @@ class AbaLista(Aba):
         escolhidos = filedialog.askopenfilenames(
             title="Escolha os arquivos", filetypes=[self.tipo]
         )
-        self.arquivos.extend(escolhidos)
-        self.mostrar_lista()
+        self.lista.adicionar(escolhidos)
 
-    def mover(self, posicao, passo):
-        nova = posicao + passo
-        if 0 <= nova < len(self.arquivos):
-            arquivo = self.arquivos.pop(posicao)
-            self.arquivos.insert(nova, arquivo)
-            self.mostrar_lista()
+    def lista_mudou(self):
+        # Durante um trabalho, os botões continuam apagados
+        if self.trabalho:
+            return
+        self.atualizar_botoes()
+        quantos = len(self.lista.arquivos)
+        self.avisar(f"Na lista: {quantos}. Mínimo para criar: {self.minimo}.")
 
-    def remover(self, posicao):
-        self.arquivos.pop(posicao)
-        self.mostrar_lista()
-
-    def mostrar_lista(self):
-        # Apaga as linhas antigas e desenha a lista de novo
-        for linha in self.lista.winfo_children():
-            linha.destroy()
-
-        for posicao, arquivo in enumerate(self.arquivos):
-            linha = ctk.CTkFrame(self.lista, fg_color="transparent")
-            linha.pack(fill="x", pady=2)
-
-            # Os botões entram primeiro, para um nome longo não os esconder
-            acoes = [
-                ("X", lambda p=posicao: self.remover(p)),
-                ("↓", lambda p=posicao: self.mover(p, 1)),
-                ("↑", lambda p=posicao: self.mover(p, -1)),
-            ]
-            for texto, acao in acoes:
-                botao = ctk.CTkButton(linha, text=texto, width=32, command=acao)
-                botao.pack(side="right", padx=2)
-
-            nome = f"{posicao + 1}. {Path(arquivo).name}"
-            ctk.CTkLabel(linha, text=nome, anchor="w").pack(
-                side="left", fill="x", expand=True
-            )
-
-        pronto = len(self.arquivos) >= self.minimo
-        self.botao_criar.configure(state="normal" if pronto else "disabled")
-        self.mostrar_mensagem(
-            f"Na lista: {len(self.arquivos)}. Mínimo para criar: {self.minimo}."
-        )
+    def atualizar_botoes(self):
+        super().atualizar_botoes()
+        if len(self.lista.arquivos) < self.minimo:
+            self.botao_criar.configure(state="disabled")
 
     def criar(self):
-        destino = self.perguntar_arquivo(TIPO_PDF)
-        self.executar(self.funcao, self.arquivos, destino=destino)
+        # Manda uma cópia da lista, para ela poder mudar durante o trabalho
+        arquivos = list(self.lista.arquivos)
+        self.executar(self.funcao, arquivos, destino=perguntar_destino(TIPO_PDF))
 
 
 class AbaUmPdf(Aba):
@@ -145,13 +76,12 @@ class AbaUmPdf(Aba):
     def __init__(self, pai):
         super().__init__(pai)
         self.pdf = None
-        self.botoes = []
         self.criar_botao(self.texto_escolher, self.escolher)
         self.nome = ctk.CTkLabel(self, text="Nenhum arquivo escolhido.", wraplength=600)
         self.nome.pack(anchor="w")
 
     def criar_acao(self, texto, acao):
-        self.botoes.append(self.criar_botao(texto, acao, ativo=False))
+        self.criar_botao(texto, acao, ativo=False)
 
     def escolher(self):
         escolhido = filedialog.askopenfilename(
@@ -161,9 +91,8 @@ class AbaUmPdf(Aba):
             return
         self.pdf = escolhido
         self.nome.configure(text=Path(escolhido).name)
-        self.mostrar_mensagem("")
-        for botao in self.botoes:
-            botao.configure(state="normal")
+        self.avisar("")
+        self.atualizar_botoes()
 
 
 class AbaDividir(AbaUmPdf):
@@ -182,13 +111,13 @@ class AbaDividir(AbaUmPdf):
 
     def separar(self):
         if not self.paginas.get().strip():
-            self.mostrar_mensagem("Escreva as páginas antes de salvar.")
+            self.avisar("Escreva as páginas antes de salvar.")
             return
-        destino = self.perguntar_arquivo(TIPO_PDF)
+        destino = perguntar_destino(TIPO_PDF)
         self.executar(separar_paginas, self.pdf, self.paginas.get(), destino=destino)
 
     def separar_todas(self):
-        self.executar(dividir_tudo, self.pdf, destino=self.perguntar_pasta())
+        self.executar(dividir_tudo, self.pdf, destino=perguntar_pasta())
 
 
 class AbaEmImagens(AbaUmPdf):
@@ -197,7 +126,7 @@ class AbaEmImagens(AbaUmPdf):
         self.criar_acao("2. Salvar páginas como imagens", self.converter)
 
     def converter(self):
-        self.executar(pdf_para_imagens, self.pdf, destino=self.perguntar_pasta())
+        self.executar(pdf_para_imagens, self.pdf, destino=perguntar_pasta())
 
 
 class AbaTexto(AbaUmPdf):
@@ -207,10 +136,10 @@ class AbaTexto(AbaUmPdf):
         self.criar_acao("2. Salvar em texto (TXT)", self.salvar_txt)
 
     def salvar_word(self):
-        self.executar(pdf_para_word, self.pdf, destino=self.perguntar_arquivo(TIPO_WORD))
+        self.executar(pdf_para_word, self.pdf, destino=perguntar_destino(TIPO_WORD))
 
     def salvar_txt(self):
-        self.executar(pdf_para_txt, self.pdf, destino=self.perguntar_arquivo(TIPO_TEXTO))
+        self.executar(pdf_para_txt, self.pdf, destino=perguntar_destino(TIPO_TEXTO))
 
 
 class AbaOcr(AbaUmPdf):
@@ -235,9 +164,9 @@ class AbaOcr(AbaUmPdf):
         self.ler(ocr_para_pdf, TIPO_PDF)
 
     def ler(self, funcao, tipo):
-        # mostrar_mensagem vai junto para avisar qual página está sendo lida
-        destino = self.perguntar_arquivo(tipo)
-        self.executar(funcao, self.pdf, self.mostrar_mensagem, destino=destino)
+        # anotar vai junto para avisar qual página está sendo lida
+        destino = perguntar_destino(tipo)
+        self.executar(funcao, self.pdf, self.anotar, destino=destino)
 
 
 class AbaComprimir(AbaUmPdf):
@@ -246,7 +175,7 @@ class AbaComprimir(AbaUmPdf):
         self.criar_acao("2. Salvar PDF menor", self.comprimir)
 
     def comprimir(self):
-        self.executar(comprimir_pdf, self.pdf, destino=self.perguntar_arquivo(TIPO_PDF))
+        self.executar(comprimir_pdf, self.pdf, destino=perguntar_destino(TIPO_PDF))
 
 
 class TelaPdf(ctk.CTkFrame):
