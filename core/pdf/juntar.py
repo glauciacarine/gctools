@@ -1,9 +1,10 @@
 from pathlib import Path
 
-from pypdf import PdfReader, PdfWriter
+from pypdf import PdfWriter
 from pypdf.errors import PyPdfError
 
 from core.arquivos import salvar_com_seguranca
+from core.pdf.ferramentas import abrir_pdf
 
 
 def juntar_pdfs(arquivos, destino):
@@ -15,10 +16,7 @@ def juntar_pdfs(arquivos, destino):
     pdf_novo = PdfWriter()
     for arquivo in arquivos:
         try:
-            leitor = PdfReader(arquivo)
-            if leitor.is_encrypted:
-                raise ValueError(f"{arquivo.name} está protegido por senha.")
-            pdf_novo.append(leitor)
+            pdf_novo.append(abrir_pdf(arquivo))
         except PyPdfError as erro:
             raise ValueError(f"{arquivo.name} está danificado ou não é um PDF.") from erro
 

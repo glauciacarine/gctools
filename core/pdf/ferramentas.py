@@ -8,7 +8,7 @@ import pypdfium2 as pdfium
 from docx import Document
 from PIL import Image, ImageOps
 from pypdf import PdfReader, PdfWriter
-from pypdf.errors import PyPdfError
+from pypdf.errors import DependencyError, PyPdfError
 
 from core.arquivos import salvar_com_seguranca, salvar_em_pasta_nova
 
@@ -40,9 +40,14 @@ def abrir_desenho(arquivo):
 
 
 def abrir_pdf(arquivo):
-    leitor = PdfReader(arquivo)
+    protegido = f"{Path(arquivo).name} está protegido por senha."
+    try:
+        leitor = PdfReader(arquivo)
+    except DependencyError as erro:
+        # As proteções mais novas já dão erro na hora de abrir
+        raise ValueError(protegido) from erro
     if leitor.is_encrypted:
-        raise ValueError(f"{Path(arquivo).name} está protegido por senha.")
+        raise ValueError(protegido)
     return leitor
 
 
